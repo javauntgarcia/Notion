@@ -97,6 +97,7 @@ html, body { min-height: 100vh; background: var(--bg); font-family: var(--font-b
 
 /* Link tile */
 .tile-link-inner { padding: 1.1rem 1.1rem 0.85rem; min-height: 80px; }
+.tile-link img.link-thumb { width: 100%; display: block; object-fit: cover; }
 .link-domain { font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.12em; color: var(--magenta-bright); margin-bottom: 6px; opacity: 0.85; }
 .link-title { font-family: var(--font-display); font-size: 1rem; font-weight: 300; font-style: italic; color: var(--cream); line-height: 1.4; }
 .link-arrow { position: absolute; top: 1rem; right: 1rem; z-index: 5; font-size: 11px; color: var(--magenta-dim); }
@@ -269,6 +270,7 @@ option { background: #120810; }
     <span class="filter-pill" onclick="setFilter('Companies', this)">Companies</span>
     <span class="filter-pill" onclick="setFilter('Podcasts', this)">Podcasts</span>
     <span class="filter-pill" onclick="setFilter('Concepts', this)">Concepts</span>
+    <span class="filter-pill" onclick="setFilter('Jobs', this)">Jobs</span>
   </div>
 
   <div class="board" id="board"></div>
@@ -354,6 +356,7 @@ option { background: #120810; }
           <option>Companies</option>
           <option>Podcasts</option>
           <option>Concepts</option>
+          <option>Jobs</option>
         </select>
       </div>
       <div class="modal-field">
@@ -642,8 +645,8 @@ const SEED_CARDS = [
     order_index: 2 },
   { id: 'vision-houseguest', type: 'text', cat: 'Podcasts', subcat: '', color: 'violet', date: '2026-11-12',
     title: 'House Guest',
-    body: "Interview podcast \u2014 format reference for Rooted. Which House Guest is TBD: Scott Evans' video interview series (guests come to his house) or Country & Town House's interiors show.",
-    note: "Confirm which House Guest, then fill in the format details worth copying.",
+    body: "Webby Award-winning video interview series from Scott Evans. Food, fun, and conversation: guests pull up to Scott's house to eat, laugh, and open up in ways you don't usually see. New episodes every other Friday. houseguest.tv",
+    note: "The format reference for Rooted: intimate at-home conversation, food as the icebreaker, guests opening up outside a studio setting. Copy the warmth and informality, not the celebrity scale.",
     order_index: 3 },
   { id: 'vision-ezra', type: 'text', cat: 'People', subcat: '', color: 'gold', date: '2026-11-12',
     title: 'Ezra Klein',
@@ -669,7 +672,26 @@ const SEED_CARDS = [
     title: 'Van Jones',
     body: "CNN commentator, author, and activist. Founder of Dream Corps; former Obama green-jobs advisor; co-founded the Ella Baker Center in Oakland. Emmy winner. Moves between grassroots organizing and national media.",
     note: "The bridge: Bay Area-rooted organizer who became a national media voice on policy and justice. The model for carrying movement credibility into mainstream commentary.",
-    order_index: 8 }
+    order_index: 8 },
+  { id: 'vision-giftservice', type: 'text', cat: 'Concepts', subcat: '', color: 'sage', date: '2026-11-12',
+    title: 'Gift Service',
+    body: "Eston's idea: a gift service that picks out gifts for wives based on a description and the items she likes, taking a percentage of the profit. Archived Nov 12, 2026 \u2014 no name, fee model, or timeline yet.",
+    note: "Eston's idea, archived for later. The bet: taste + personalization as a service \u2014 a description in, a gift that lands out. Don't build until the fee model is clear: a percentage of what, paid by whom.",
+    order_index: 9 },
+  { id: "vision-annabel-chang", type: 'link', cat: "Jobs", subcat: "Job I\u2019d want", color: '', date: "2026-12-08",
+    title: "Annabel Chang \u2014 Director of U.S. State & Local Public Policy and Political Campaigns, Waymo",
+    body: "A job I\u2019d want: high-stakes, interesting government-relations/policy work. Not necessarily an AV company \u2014 she\u2019s the example.",
+    url: "https://law.washu.edu/news/2026-distinguished-alumni-award-honorees/",
+    src: "https://ghcpmekdumlqrmjruuyn.supabase.co/storage/v1/object/public/inspo-media/1796787660249.jpg",
+    note: "Background: California Assembly Unruh Fellow \u2192 Sen. Feinstein staff \u2192 Morrison & Foerster \u2192 SF Assistant District Attorney \u2192 Lyft Director of Public Policy \u2192 Alaska Airlines Bay Area VP \u2192 Waymo state/local policy and political campaigns. Example of the kind of high-stakes tech/media/transportation government-relations role I want, not necessarily at an AV company.",
+    order_index: -2 },
+  { id: "vision-want-to-be-like-vibe", type: 'link', cat: "People", subcat: "", color: '', date: "2026-12-03",
+    title: "Want to be like this vibe eventually",
+    body: "",
+    url: "https://www.tiktok.com/t/ZPNqptnmg/",
+    src: "https://ghcpmekdumlqrmjruuyn.supabase.co/storage/v1/object/public/inspo-media/1796366152239.jpg",
+    note: "casual",
+    order_index: -1 }
 ];
 
 function readLocalVision() {
@@ -723,6 +745,7 @@ let pageOffset = 0;
 let hasMore = true;
 let loadingPage = false;
 let totalCount = 0;
+let boardReady = false; // guards loadMore until init finishes (sentinel race duplicated page 1)
 let seedMode = false;
 
 // Bulk write — only used for the one-time legacy migration, where many rows
@@ -782,6 +805,17 @@ async function initVision() {
     seedMode = false;
   } else if (r.have && r.list.length) {
     cards = r.list.slice();
+    // Merge in any seed cards added since this device first loaded the board
+    // (e.g. the gift-service card), without overwriting the user's own edits.
+    // Also refresh the House Guest seed if it still carries the pre-confirmation TBD text.
+    const haveIds = new Set(cards.map(c => c.id));
+    for (const seed of SEED_CARDS) {
+      if (!haveIds.has(seed.id)) cards.push({ ...seed });
+      else if (seed.id === 'vision-houseguest') {
+        const cur = cards.find(c => c.id === seed.id);
+        if (cur && typeof cur.body === 'string' && cur.body.includes('is TBD')) Object.assign(cur, { ...seed });
+      }
+    }
     cards.sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
     totalCount = cards.length; pageOffset = cards.length; hasMore = false; seedMode = true;
     if (sbRows) { try { await sbUpsertRows(CARDS_TABLE, cards.map(cardToRow)); seedMode = false; } catch (e) {} }
@@ -793,6 +827,7 @@ async function initVision() {
     if (sbRows) { try { await sbUpsertRows(CARDS_TABLE, cards.map(cardToRow)); seedMode = false; } catch (e) {} }
   }
   lsSet('vision_images', JSON.stringify(cards));
+  boardReady = true;
   renderBoard();
 }
 initVision();
@@ -806,14 +841,15 @@ if (sentinelEl && 'IntersectionObserver' in window) {
 
 // Loads the next page for the current filter; called on scroll via the sentinel below.
 async function loadMore() {
-  if (loadingPage || !hasMore) return;
+  if (!boardReady || loadingPage || !hasMore) return;
   loadingPage = true;
   const lm = document.getElementById('loading-more');
   if (lm) lm.style.display = 'block';
   try {
     const { rows, total } = await sbFetchPage(pageOffset, currentFilter);
     if (typeof total === 'number') totalCount = total;
-    cards = cards.concat(rows.map(rowToCard));
+    const seenIds = new Set(cards.map(c => c.id));
+    cards = cards.concat(rows.map(rowToCard).filter(c => !seenIds.has(c.id)));
     pageOffset += rows.length;
     if (rows.length < PAGE_SIZE) hasMore = false;
     lsSet('vision_images', JSON.stringify(cards));
@@ -840,7 +876,7 @@ function setFilter(cat, el) {
     renderBoard();
     return;
   }
-  cards = []; pageOffset = 0; hasMore = true; totalCount = 0;
+  cards = []; pageOffset = 0; hasMore = true; totalCount = 0; boardReady = true;
   renderBoard();
   loadMore();
 }
@@ -932,6 +968,7 @@ function buildTile(card) {
   } else if (t === 'link') {
     let domain = '';
     try { domain = new URL(card.url.startsWith('http') ? card.url : 'https://'+card.url).hostname.replace('www.',''); } catch(e) { domain = card.url || ''; }
+    if (card.src) { const im = document.createElement('img'); im.className = 'link-thumb'; im.src = card.src; im.alt = card.title || ''; im.loading = 'lazy'; tile.appendChild(im); }
     const inner = document.createElement('div'); inner.className = 'tile-link-inner';
     inner.innerHTML = `<div class="link-domain">${esc(domain)}</div><div class="link-title">${esc(card.title || card.url || '')}</div>`;
     const arrow = document.createElement('div'); arrow.className = 'link-arrow'; arrow.textContent = '↗';
@@ -1167,6 +1204,7 @@ function openLb(id) {
     ua.href = card.url.startsWith('http') ? card.url : 'https://'+card.url;
     ua.textContent = card.url;
     document.getElementById('lb-link-wrap').style.display = '';
+    if (card.src) { document.getElementById('lb-img').src = card.src; document.getElementById('lb-img-wrap').style.display = ''; }
     const ob = document.getElementById('lb-open-btn');
     ob.href = ua.href; ob.style.display = '';
   }
