@@ -97,6 +97,7 @@ html, body { min-height: 100vh; background: var(--bg); font-family: var(--font-b
 
 /* Link tile */
 .tile-link-inner { padding: 1.1rem 1.1rem 0.85rem; min-height: 80px; }
+.tile-link img.link-thumb { width: 100%; display: block; object-fit: cover; }
 .link-domain { font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.12em; color: var(--magenta-bright); margin-bottom: 6px; opacity: 0.85; }
 .link-title { font-family: var(--font-display); font-size: 1rem; font-weight: 300; font-style: italic; color: var(--cream); line-height: 1.4; }
 .link-arrow { position: absolute; top: 1rem; right: 1rem; z-index: 5; font-size: 11px; color: var(--magenta-dim); }
@@ -685,6 +686,7 @@ let pageOffset = 0;
 let hasMore = true;
 let loadingPage = false;
 let totalCount = 0;
+let boardReady = false; // guards loadMore until init finishes (sentinel race duplicated page 1)
 
 // Bulk write — only used for the one-time legacy migration, where many rows
 // genuinely need to be created at once. Not used for everyday add/edit/reorder.
@@ -742,6 +744,7 @@ async function initInspo() {
     try { const s = lsGet('inspo_images'); if (s) cards = JSON.parse(s); } catch (_) {}
     showToast('Could not reach the cloud — showing your last local copy.');
   }
+  boardReady = true;
   renderBoard();
 }
 initInspo();
@@ -755,14 +758,15 @@ if (sentinelEl && 'IntersectionObserver' in window) {
 
 // Loads the next page for the current filter; called on scroll via the sentinel below.
 async function loadMore() {
-  if (loadingPage || !hasMore) return;
+  if (!boardReady || loadingPage || !hasMore) return;
   loadingPage = true;
   const lm = document.getElementById('loading-more');
   if (lm) lm.style.display = 'block';
   try {
     const { rows, total } = await sbFetchPage(pageOffset, currentFilter);
     if (typeof total === 'number') totalCount = total;
-    cards = cards.concat(rows.map(rowToCard));
+    const seenIds = new Set(cards.map(c => c.id));
+    cards = cards.concat(rows.map(rowToCard).filter(c => !seenIds.has(c.id)));
     pageOffset += rows.length;
     if (rows.length < PAGE_SIZE) hasMore = false;
     lsSet('inspo_images', JSON.stringify(cards));
@@ -781,7 +785,7 @@ function setFilter(cat, el) {
   currentFilter = cat;
   document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
   el.classList.add('active');
-  cards = []; pageOffset = 0; hasMore = true; totalCount = 0;
+  cards = []; pageOffset = 0; hasMore = true; totalCount = 0; boardReady = true;
   renderBoard();
   loadMore();
 }
@@ -873,6 +877,7 @@ function buildTile(card) {
   } else if (t === 'link') {
     let domain = '';
     try { domain = new URL(card.url.startsWith('http') ? card.url : 'https://'+card.url).hostname.replace('www.',''); } catch(e) { domain = card.url || ''; }
+    if (card.src) { const im = document.createElement('img'); im.className = 'link-thumb'; im.src = card.src; im.alt = card.title || ''; im.loading = 'lazy'; tile.appendChild(im); }
     const inner = document.createElement('div'); inner.className = 'tile-link-inner';
     inner.innerHTML = `<div class="link-domain">${esc(domain)}</div><div class="link-title">${esc(card.title || card.url || '')}</div>`;
     const arrow = document.createElement('div'); arrow.className = 'link-arrow'; arrow.textContent = '↗';
@@ -1108,6 +1113,7 @@ function openLb(id) {
     ua.href = card.url.startsWith('http') ? card.url : 'https://'+card.url;
     ua.textContent = card.url;
     document.getElementById('lb-link-wrap').style.display = '';
+    if (card.src) { document.getElementById('lb-img').src = card.src; document.getElementById('lb-img-wrap').style.display = ''; }
     const ob = document.getElementById('lb-open-btn');
     ob.href = ua.href; ob.style.display = '';
   }
