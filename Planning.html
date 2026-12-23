@@ -869,6 +869,9 @@ const DEFAULT_TASKS = [
   'Sleep check: in bed by 10 PM'
 ];
 
+// Default tasks that only show Monday-Friday (not weekends)
+const WEEKDAY_ONLY_TASKS = ['Wake up at 6 AM', 'Make it to work by 9:30 AM', 'Make coffee for the morning'];
+
 // Default tasks that have been replaced — removed from the saved list.
 const RETIRED_TASKS = ['Go to the gym'];
 
@@ -918,7 +921,10 @@ function syncTasksForToday() {
     if (CONDITIONAL_TASKS.some(c => c.text === h.text)) return { ...h, type: 'conditional' };
     return { ...h, type: 'custom' };
   });
+  const isWeekend = [0, 6].includes(new Date().getDay());
+  if (isWeekend) _habits = _habits.filter(h => !WEEKDAY_ONLY_TASKS.includes(h.text));
   DEFAULT_TASKS.forEach((text, i) => {
+    if (isWeekend && WEEKDAY_ONLY_TASKS.includes(text)) return;
     if (!_habits.some(h => h.type === 'default' && h.text === text)) {
       _habits.push({ id: Date.now() + 500 + i, text, done: false, type: 'default' });
     }
